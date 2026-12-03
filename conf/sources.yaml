@@ -1,0 +1,57 @@
+# Source registry: every system that lands data in Bronze is declared here.
+# `calendar` declares which calendar the source's date fields use:
+#   ethiopian | gregorian | mixed  (mixed => per-value detection in Silver, flagged for review)
+
+dhis2:
+  system_id: dhis2_ehmis
+  calendar: ethiopian          # Ethiopia's eHMIS DHIS2 instance runs on the Ethiopian calendar
+  page_size: 500
+  # Incremental pull: data values changed since the last successful run.
+  # Re-read a window to catch late syncs from offline facilities. It also covers the offset
+  # between the UTC watermark and the DHIS2 server's local time (EAT, UTC+3).
+  lookback_hours: 48
+  initial_load_from: "2019-01-01"   # first run only
+  partition_level: 2           # extract per region-level org unit, not one national response
+  facility_level: 5            # org unit level of health facilities (matched to the MFR)
+  root_org_unit: "REPLACE_WITH_NATIONAL_ORGUNIT_UID"
+  data_sets:
+    # Replace with real dataSet UIDs from your instance (Maintenance > Data set).
+    - uid: "REPLACE_HMIS_MONTHLY"
+      name: "HMIS monthly service report"
+    - uid: "REPLACE_IDSR_WEEKLY"
+      name: "IDSR weekly priority diseases"
+  metadata:
+    - organisationUnits
+    - dataElements
+    - categoryOptionCombos
+
+emr:
+  system_id: emr_facility_a
+  calendar: mixed              # EMR UI captures Gregorian but legacy imports used Ethiopian
+  chunk_size: 5000
+  go_live_date: "2020-01-01"   # encounter dates before this are impossible (resolves EC vs GC)
+  default_region: "Addis Ababa"
+  # Per-field calendar handling. `prefer` decides values valid in both calendars
+  # (they are marked confidence=assumed); without it they are flagged ambiguous.
+  date_fields:
+    date_of_birth: { calendar: mixed, prefer: gregorian }
+    encounter_date: { calendar: mixed }   # go_live_date separates EC/GC; else quarantined
+  tables:
+    - name: patient
+      primary_key: patient_id
+      watermark_column: updated_at
+    - name: encounter
+      primary_key: encounter_id
+      watermark_column: updated_at
+    - name: diagnosis
+      primary_key: diagnosis_id
+      watermark_column: updated_at
+
+weather:
+  # Daily rainfall (PRECTOTCORR, mm/day) and temperature (T2M, deg C) from NASA POWER,
+  # fetched once per 0.5-degree grid cell covering the woreda centroids. No account needed;
+  # the server needs outbound HTTPS to power.larc.nasa.gov.
+  system_id: nasa_power
+  start: "2015-01-01"
+  lookback_days: 21
+  centroids_file: woreda_centroids_sample.csv

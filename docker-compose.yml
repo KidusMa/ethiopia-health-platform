@@ -1,0 +1,202 @@
+# Local / single-node deployment of the Phase 1 platform (Airflow 3, LocalExecutor).
+#   make up      -> start everything
+#   UI: Airflow http://localhost:8080   Lake browser (SeaweedFS filer) http://localhost:8888
+#   Dashboards (optional): docker compose --profile bi up -d   -> Superset http://localhost:8088
+#   Gold for BI tools: Postgres localhost:5432, database analytics, user analyst (read-only)
+#   Partner API (optional): docker compose --profile api up -d   -> http://localhost:8000/docs
+#   Public website (optional): docker compose --profile web up -d -> http://localhost:3001
+name: ethhealth
+
+x-airflow: &airflow
+  # Built once by airflow-init (below); every other Airflow service reuses that local image.
+  # Giving each service its own `build:` makes them race to tag the same image.
+  image: ethhealth-airflow:latest
+  pull_policy: never
+  env_file: .env
+  environment: &airflow-env
+    AIRFLOW__CORE__EXECUTOR: LocalExecutor
+    AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+    AIRFLOW__CORE__DEFAULT_TIMEZONE: Africa/Addis_Ababa
+    AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: "true"
+    AIRFLOW__CORE__AUTH_MANAGER: airflow.providers.fab.auth_manager.fab_auth_manager.FabAuthManager
+    AIRFLOW__CORE__EXECUTION_API_SERVER_URL: http://airflow-apiserver:8080/execution/
+    AIRFLOW__CORE__FERNET_KEY: ${AIRFLOW_FERNET_KEY}
+    AIRFLOW__API_AUTH__JWT_SECRET: ${AIRFLOW_JWT_SECRET}
+    AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres/${POSTGRES_DB}
+    AIRFLOW__SCHEDULER__ENABLE_HEALTH_CHECK: "true"
+    # Gold is published to the analytics database as gold_writer
+    ETHHEALTH_SERVING_DSN: postgresql+psycopg://gold_writer:${ETHHEALTH_SERVING_WRITER_PASSWORD}@postgres:5432/analytics
+  volumes:
+    - airflow-logs:/opt/airflow/logs
+  depends_on: &airflow-deps
+    postgres: { condition: service_healthy }
+    platform-init: { condition: service_completed_successfully }
+
+services:
+  # S3-compatible object storage for the lakehouse. SeaweedFS (Apache-2.0) replaces MinIO,
+  # which no longer publishes community images. Pin SEAWEEDFS_IMAGE in .env for production.
+  seaweedfs:
+    image: ${SEAWEEDFS_IMAGE:-chrislusf/seaweedfs:4.55}
+    environment:
+      S3_ACCESS_KEY: ${ETHHEALTH_S3_ACCESS_KEY}
+      S3_SECRET_KEY: ${ETHHEALTH_S3_SECRET_KEY}
+    # Credentials come from .env and are written to the S3 identity file at start-up.
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        mkdir -p /etc/seaweedfs
+        printf '{"identities":[{"name":"lakehouse","credentials":[{"accessKey":"%s","secretKey":"%s"}],"actions":["Admin","Read","Write","List","Tagging"]}]}' \
+          "$$S3_ACCESS_KEY" "$$S3_SECRET_KEY" > /etc/seaweedfs/s3.json
+        exec weed server -dir=/data -ip=seaweedfs -ip.bind=0.0.0.0 \
+          -s3 -s3.port=8333 -s3.config=/etc/seaweedfs/s3.json
+    ports: ["8333:8333", "8888:8888"]   # S3 API, filer web UI (browse the lake)
+    volumes: [seaweedfs-data:/data]
+
+  # One-off setup, safe to re-run: creates the lakehouse bucket (versioned) and the Gold
+  # serving database with its roles. Uses the platform's own image (no extra download).
+  platform-init:
+    <<: *airflow
+    command: ["bash", "-c", "ethhealth init-storage && ethhealth init-serving"]
+    environment:
+      <<: *airflow-env
+      CONNECTION_CHECK_MAX_COUNT: "0"   # doesn't need the Airflow database
+      ETHHEALTH_SERVING_ADMIN_DSN: postgresql+psycopg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/postgres
+    depends_on:
+      seaweedfs: { condition: service_started }
+      postgres: { condition: service_healthy }
+
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+    volumes:
+      - pg-data:/var/lib/postgresql/data
+      - ./infra/postgres:/docker-entrypoint-initdb.d:ro
+    ports: ["5432:5432"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER}"]
+      interval: 10s
+      retries: 5
+
+  airflow-init:
+    <<: *airflow
+    build: .
+    pull_policy: build
+    command: ["version"]
+    environment:
+      <<: *airflow-env
+      _AIRFLOW_DB_MIGRATE: "true"
+      _AIRFLOW_WWW_USER_CREATE: "true"
+      _AIRFLOW_WWW_USER_USERNAME: ${AIRFLOW_ADMIN_USER}
+      _AIRFLOW_WWW_USER_PASSWORD: ${AIRFLOW_ADMIN_PASSWORD}
+
+  airflow-apiserver:
+    <<: *airflow
+    command: ["api-server"]
+    ports: ["8080:8080"]
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8080/api/v2/version"]
+      interval: 30s
+      retries: 5
+    depends_on:
+      <<: *airflow-deps
+      airflow-init: { condition: service_completed_successfully }
+
+  airflow-scheduler:
+    <<: *airflow
+    command: ["scheduler"]
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8974/health"]
+      interval: 30s
+      retries: 5
+    depends_on:
+      <<: *airflow-deps
+      airflow-init: { condition: service_completed_successfully }
+
+  airflow-dag-processor:
+    <<: *airflow
+    command: ["dag-processor"]
+    depends_on:
+      <<: *airflow-deps
+      airflow-init: { condition: service_completed_successfully }
+
+  # ---- Partner data API (Phase 4): docker compose --profile api up -d ----------------------
+  # Read-only Gold aggregates for partners; docs at http://localhost:8000/docs.
+  # Issue keys with: docker compose exec airflow-scheduler ethhealth api-key create <partner>
+  # Put HTTPS (nginx, Caddy) in front before exposing it outside the server.
+  api:
+    <<: *airflow
+    profiles: ["api", "web"]   # the website needs the API, so `--profile web` starts it too
+    command: ["bash", "-c", "exec uvicorn ethhealth.api.app:app --host 0.0.0.0 --port 8000 --proxy-headers --workers 2"]
+    environment:
+      <<: *airflow-env
+      CONNECTION_CHECK_MAX_COUNT: "0"
+      ETHHEALTH_SERVING_API_DSN: postgresql+psycopg://api_service:${ETHHEALTH_SERVING_API_PASSWORD}@postgres:5432/analytics
+    ports: ["8000:8000"]
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8000/v1/health"]
+      interval: 30s
+      retries: 5
+    depends_on:
+      platform-init: { condition: service_completed_successfully }
+
+  # ---- Public website: docker compose --profile web up -d --------------------------------
+  # Amharic/English site over the partner API (aggregates only, small counts hidden).
+  # Create its key once: docker compose exec airflow-scheduler ethhealth api-key create website
+  # and put it in .env as WEB_PARTNER_API_KEY. Put HTTPS in front before publishing it.
+  web:
+    profiles: ["web"]
+    build: ./web
+    image: ethhealth-web:latest
+    pull_policy: build
+    environment:
+      WEB_PARTNER_API_URL: http://api:8000
+      WEB_PARTNER_API_KEY: ${WEB_PARTNER_API_KEY}
+      WEB_CACHE_SECONDS: "300"
+    volumes:
+      - ./web/data:/app/data:ro   # woreda centroids / boundaries, editable without a rebuild
+    ports: ["3001:3001"]
+    depends_on:
+      api: { condition: service_healthy }
+
+  # ---- Optional dashboards: docker compose --profile bi up -d -------------------------------
+  # Apache Superset, connected read-only to the Gold tables in the analytics database.
+  superset-init:
+    profiles: ["bi"]
+    image: ${SUPERSET_IMAGE:-apache/superset:6.1.0}
+    environment: &superset-env
+      SUPERSET_SECRET_KEY: ${SUPERSET_SECRET_KEY}
+      SUPERSET_ADMIN_USER: ${SUPERSET_ADMIN_USER:-admin}
+      SUPERSET_ADMIN_PASSWORD: ${SUPERSET_ADMIN_PASSWORD}
+      ANALYST_PASSWORD: ${ETHHEALTH_SERVING_ANALYST_PASSWORD}
+    volumes: [superset-home:/app/superset_home]
+    command:
+      - bash
+      - -c
+      - |
+        set -e
+        superset db upgrade
+        superset fab create-admin --username "$$SUPERSET_ADMIN_USER" --firstname Admin \
+          --lastname User --email admin@localhost --password "$$SUPERSET_ADMIN_PASSWORD" || true
+        superset init
+        superset set-database-uri --database_name "Ethiopia Health - Gold" \
+          --uri "postgresql://analyst:$$ANALYST_PASSWORD@postgres:5432/analytics"
+    depends_on:
+      platform-init: { condition: service_completed_successfully }
+
+  superset:
+    profiles: ["bi"]
+    image: ${SUPERSET_IMAGE:-apache/superset:6.1.0}
+    environment: *superset-env
+    volumes: [superset-home:/app/superset_home]
+    ports: ["8088:8088"]
+    depends_on:
+      superset-init: { condition: service_completed_successfully }
+
+volumes:
+  superset-home:
+  seaweedfs-data:
+  pg-data:
+  airflow-logs:

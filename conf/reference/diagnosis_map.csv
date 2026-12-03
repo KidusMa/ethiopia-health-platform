@@ -1,0 +1,28 @@
+local_term,icd10,note
+malaria,B54,unspecified malaria
+malaria pf,B50.9,P. falciparum
+malaria pv,B51.9,P. vivax
+ወባ,B54,malaria (Amharic)
+diarrhoea,A09,
+diarrhea,A09,
+acute watery diarrhoea,A09,report as AWD; confirm cholera separately
+awd,A09,
+cholera,A00.9,
+measles,B05.9,
+ኩፍኝ,B05.9,measles (Amharic)
+typhoid,A01.0,
+typhoid fever,A01.0,
+pneumonia,J18.9,
+tuberculosis,A16.9,
+tb,A16.9,
+pulmonary tb,A16.9,
+meningitis,G03.9,
+dysentery,A09,bloody diarrhoea; refine to A03/A06 where known
+relapsing fever,A68.9,
+rabies,A82.9,
+dog bite,W54,exposure for rabies surveillance
+anthrax,A22.9,
+hypertension,I10,
+diabetes,E14.9,
+severe acute malnutrition,E43,
+sam,E43,

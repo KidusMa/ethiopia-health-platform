@@ -1,0 +1,33 @@
+# HMIS indicators computed in Gold (gold/hmis_indicators) from DHIS2 data values.
+# Replace the data element UIDs with the ones in your DHIS2 instance
+# (Maintenance > Data element, or /api/dataElements?filter=name:like:malaria).
+# Each numerator/denominator entry is a data element UID, or a mapping:
+#   {data_element: UID, category_option_combo: UID}  -> one disaggregation only
+#   {data_element: UID, sign: -1}                    -> subtract it (e.g. dropout rates)
+# Without a denominator the indicator is a count: value = numerator * multiplier.
+indicators:
+  - id: malaria_positivity_rate
+    name: Malaria positivity rate
+    numerator: [REPLACE_MALARIA_POSITIVE]
+    denominator: [REPLACE_MALARIA_TESTED]
+    multiplier: 100
+    unit: "%"
+
+  - id: anc4_coverage_proxy
+    name: ANC 4+ visits as a share of ANC first visits
+    numerator: [REPLACE_ANC4]
+    denominator: [REPLACE_ANC1]
+    multiplier: 100
+    unit: "%"
+
+  - id: skilled_birth_attendance_count
+    name: Deliveries attended by skilled health personnel
+    numerator: [REPLACE_SBA_DELIVERIES]
+    unit: deliveries
+
+  - id: penta3_dropout_rate
+    name: Penta1 to Penta3 dropout rate
+    numerator: [REPLACE_PENTA1, {data_element: REPLACE_PENTA3, sign: -1}]
+    denominator: [REPLACE_PENTA1]
+    multiplier: 100
+    unit: "%"

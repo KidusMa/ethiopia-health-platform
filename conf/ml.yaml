@@ -1,0 +1,14 @@
+# Forecasting: one model per disease, each published only if it beats simple baselines.
+# Weather features (rainfall, temperature) are used when gold/weather_woreda_week exists.
+forecast:
+  # IDSR disease names from conf/reference/idsr_icd10_prefixes.csv
+  diseases: [malaria, acute_watery_diarrhoea, measles]
+  horizons: 4                  # forecast 1..4 weeks ahead
+  quantiles: [0.1, 0.5, 0.9]   # p10 / median / p90: an 80% range
+  min_history_weeks: 52        # per woreda; shorter series are not forecast
+  min_training_rows: 200       # across all woredas, per horizon
+  backtest_origins: 6          # rolling-origin backtest: this many forecast dates...
+  backtest_step_weeks: 4       # ...this far apart, ending at the latest week with outcomes
+  retrain_after_days: 7        # reuse the registered model until it is this old
+  # A horizon's model forecast is published only if its backtest error (MAE of the median)
+  # is lower than the best simple baseline (last week, 4-week mean, same week last year).

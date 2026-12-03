@@ -1,0 +1,23 @@
+idsr_disease,rule,sd_multiplier,min_cases,note
+cholera,any_case,,1,immediately reportable
+measles,any_case,,1,elimination target: every suspected case investigated
+acute_flaccid_paralysis,any_case,,1,polio eradication
+neonatal_tetanus,any_case,,1,
+anthrax,any_case,,1,
+rabies,any_case,,1,
+yellow_fever,any_case,,1,
+ebola_marburg,any_case,,1,
+plague,any_case,,1,
+mpox,any_case,,1,
+covid19,threshold,2,3,
+malaria,threshold,2,5,mean + 2 SD of the previous 8 weeks
+acute_watery_diarrhoea,threshold,2,5,
+dysentery,threshold,2,5,
+typhoid_fever,threshold,2,3,
+meningitis,threshold,2,2,
+meningococcal_meningitis,any_case,,1,
+relapsing_fever,threshold,2,3,
+typhus,threshold,2,3,
+dengue,threshold,2,2,
+rabies_exposure,threshold,2,3,dog bites
+severe_acute_malnutrition,threshold,2,5,

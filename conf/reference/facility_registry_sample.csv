@@ -1,0 +1,12 @@
+mfr_id,facility_name,facility_type,region,zone,woreda,status
+MFR-SAMPLE-0001,Tikur Anbessa Specialized Hospital,hospital,Addis Ababa,Lideta,Woreda 08,active
+MFR-SAMPLE-0002,Kality Health Center,health_center,Addis Ababa,Akaki Kality,Woreda 06,active
+MFR-SAMPLE-0003,Bole Health Center,health_center,Addis Ababa,Bole,Woreda 03,active
+MFR-SAMPLE-0004,Bole Bulbula Health Center,health_center,Addis Ababa,Bole,Woreda 12,active
+MFR-SAMPLE-0005,Jimma Medical Center,hospital,Oromia,Jimma,Jimma Town,active
+MFR-SAMPLE-0006,Hawassa University Comprehensive Specialized Hospital,hospital,Sidama,Hawassa City,Hawassa,active
+MFR-SAMPLE-0007,Bonga General Hospital,hospital,South West Ethiopia Peoples',Kaffa,Bonga Town,active
+MFR-SAMPLE-0008,Butajira General Hospital,hospital,Central Ethiopia,Gurage,Butajira Town,active
+MFR-SAMPLE-0009,Wolaita Sodo University Comprehensive Specialized Hospital,hospital,South Ethiopia,Wolayita,Sodo Town,active
+MFR-SAMPLE-0010,Gelan Health Post,health_post,Oromia,Finfinne Special Zone,Gelan,active
+MFR-SAMPLE-0011,Gelan Health Center,health_center,Oromia,Finfinne Special Zone,Gelan,active
